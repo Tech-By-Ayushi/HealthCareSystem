@@ -1,0 +1,6 @@
+@HealthcareApp.WebAPI_HostAddress = http://localhost:5172
+
+GET {{HealthcareApp.WebAPI_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

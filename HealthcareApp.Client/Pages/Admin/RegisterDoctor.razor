@@ -1,0 +1,98 @@
+﻿@page "/admin/register-doctor"
+@using HealthcareApp.Shared.DTOs
+@using Microsoft.AspNetCore.Authorization
+@using System.ComponentModel.DataAnnotations
+@attribute [Authorize(Roles = "Admin")]
+@inject HttpClient Http
+
+<PageTitle>Register New Doctor</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">Register a New Doctor</MudText>
+<MudText Class="mb-4">This form will create a new user with the 'Doctor' role.</MudText>
+
+<MudCard>
+    <MudCardContent>
+        <MudForm @ref="_form" @bind-IsValid="_isFormValid">
+            <MudTextField T="string" Label="Username" @bind-Value="_registerRequest.UserName"
+                          For="@(() => _registerRequest.UserName)" Required="true" RequiredError="Username is required." />
+
+            <MudTextField T="string" Label="Email" @bind-Value="_registerRequest.Email"
+                          For="@(() => _registerRequest.Email)" Required="true" RequiredError="Email is required."
+                          Validation="@(new EmailAddressAttribute() { ErrorMessage = "Please enter a valid email." })" />
+
+            <MudTextField T="string" Label="Password" @bind-Value="_registerRequest.Password"
+                          For="@(() => _registerRequest.Password)" Required="true" RequiredError="Password is required."
+                          InputType="InputType.Password" />
+
+            <MudTextField T="string" Label="Confirm Password" @bind-Value="_registerRequest.ConfirmPassword"
+                          For="@(() => _registerRequest.ConfirmPassword)" Required="true" RequiredError="Please confirm your password."
+                          InputType="InputType.Password" Validation="@(PasswordMatch)" />
+        </MudForm>
+
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_errorMessage</MudAlert>
+        }
+        @if (!string.IsNullOrWhiteSpace(_successMessage))
+        {
+            <MudAlert Severity="Severity.Success" Class="mt-3">@_successMessage</MudAlert>
+        }
+    </MudCardContent>
+    <MudCardActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="HandleRegisterDoctor" Disabled="@(!_isFormValid)">
+            Create Doctor Account
+        </MudButton>
+    </MudCardActions>
+</MudCard>
+
+@code {
+    private RegisterRequest _registerRequest = new();
+    private MudForm? _form;
+    private bool _isFormValid;
+    private string? _errorMessage;
+    private string? _successMessage;
+
+    // Custom validation for password matching
+    private IEnumerable<string> PasswordMatch(string confirmPassword)
+    {
+        if (_registerRequest.Password != confirmPassword)
+        {
+            yield return "Passwords do not match.";
+        }
+    }
+
+    private async Task HandleRegisterDoctor()
+    {
+        await _form!.Validate();
+        if (!_isFormValid) return;
+
+        // Clear previous messages
+        _errorMessage = null;
+        _successMessage = null;
+
+        try
+        {
+            // Call the new admin-only endpoint
+            // The interceptor will automatically add the Admin's token
+            var response = await Http.PostAsJsonAsync("api/auth/register-doctor", _registerRequest);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var successResponse = await response.Content.ReadFromJsonAsync<LoginResponse>();
+                _successMessage = successResponse?.Message ?? "Doctor created successfully!";
+                // Clear the form
+                _registerRequest = new();
+                await _form.ResetAsync();
+            }
+            else
+            {
+                var errorResponse = await response.Content.ReadFromJsonAsync<LoginResponse>();
+                _errorMessage = errorResponse?.Message ?? "Registration failed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "An error occurred: " + ex.Message;
+        }
+    }
+}

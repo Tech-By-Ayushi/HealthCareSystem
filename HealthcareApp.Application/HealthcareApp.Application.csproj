@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HealthcareApp.Core\HealthcareApp.Core.csproj" />
+    <ProjectReference Include="..\HealthcareApp.Shared\HealthcareApp.Shared.csproj" />
+  </ItemGroup>
+
+</Project>

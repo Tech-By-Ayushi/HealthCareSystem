@@ -1,0 +1,46 @@
+﻿@page "/"
+
+<PageTitle>Home</PageTitle>
+
+<MudText Typo="Typo.h3" GutterBottom="true">Welcome to the Healthcare App</MudText>
+
+<MudPaper Class="pa-4" Elevation="3">
+
+    <AuthorizeView Roles="Admin, Doctor, Patient">
+
+        <Authorized>
+            <MudText Typo="Typo.h5">Welcome, <strong>@context.User.Identity?.Name</strong>!</MudText>
+            <MudText Class="mt-3">Your email is: @context.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value</MudText>
+
+            <div class="mt-5">
+                <MudText Typo="Typo.h6">Your Role-Specific Content:</MudText>
+
+                <AuthorizeView Roles="Admin" Context="innerContext">
+                    <MudText Color="Color.Error">You are an <strong>Admin</strong>. You can manage the system.</MudText>
+                </AuthorizeView>
+
+                <AuthorizeView Roles="Doctor" Context="innerContext">
+                    <MudText Color="Color.Info">You are a <strong>Doctor</strong>. You can view appointments.</MudText>
+                </AuthorizeView>
+
+                <AuthorizeView Roles="Patient" Context="innerContext">
+                    <MudText Color="Color.Success">You are a <strong>Patient</strong>. You can book appointments.</MudText>
+                </AuthorizeView>
+            </div>
+        </Authorized>
+
+        <Authorizing>
+            <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+            <MudText>Checking authentication...</MudText>
+        </Authorizing>
+
+    </AuthorizeView>
+
+    <AuthorizeView>
+        <NotAuthorized>
+            <MudText Typo="Typo.h6" Color="Color.Warning">You are not logged in.</MudText>
+            <MudText Class="mt-3">Please <MudLink Href="/login">log in</MudLink> to access the application.</MudText>
+        </NotAuthorized>
+    </AuthorizeView>
+
+</MudPaper>

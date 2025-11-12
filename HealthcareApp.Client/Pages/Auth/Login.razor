@@ -1,0 +1,88 @@
+﻿@page "/login"
+@using HealthcareApp.Client.Auth
+@using HealthcareApp.Shared.DTOs
+@using System.ComponentModel.DataAnnotations
+@inject HttpClient Http
+@inject ILocalStorageService LocalStorage
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavManager
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-10">
+    <MudCard>
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudText Typo="Typo.h5">Login</MudText>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudForm @ref="_form" @bind-IsValid="_isFormValid">
+                <MudTextField T="string" Label="Email" @bind-Value="_loginRequest.Email"
+                              For="@(() => _loginRequest.Email)" Required="true" RequiredError="Email is required."
+                              Validation="@(new EmailAddressAttribute() { ErrorMessage = "Please enter a valid email." })" />
+
+                <MudTextField T="string" Label="Password" @bind-Value="_loginRequest.Password"
+                              For="@(() => _loginRequest.Password)" Required="true" RequiredError="Password is required."
+                              InputType="InputType.Password" />
+            </MudForm>
+
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <MudText Color="Color.Error" Class="mt-3">@_errorMessage</MudText>
+            }
+        </MudCardContent>
+        <MudCardActions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="HandleLogin" Disabled="@(!_isFormValid)">
+                Log In
+            </MudButton>
+        </MudCardActions>
+
+        <MudCardContent>
+            <MudLink Href="/register">Don't have an account? Register here</MudLink>
+        </MudCardContent>
+    </MudCard>
+</MudContainer>
+
+@code {
+    private readonly LoginRequest _loginRequest = new();
+    private MudForm? _form;
+    private bool _isFormValid;
+    private string? _errorMessage;
+
+    private async Task HandleLogin()
+    {
+        await _form!.Validate();
+        if (!_isFormValid) return;
+
+        _errorMessage = null;
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/auth/login", _loginRequest);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var loginResponse = await response.Content.ReadFromJsonAsync<LoginResponse>();
+                if (loginResponse?.AccessToken != null && loginResponse.RefreshToken != null)
+                    _errorMessage = null;
+                // 1. Store tokens
+                await LocalStorage.SetItemAsync("accessToken", loginResponse.AccessToken);
+                await LocalStorage.SetItemAsync("refreshToken", loginResponse.RefreshToken);
+
+                // 2. Notify the app of the new auth state
+                ((ApiAuthenticationStateProvider)AuthStateProvider).NotifyUserAuthentication(loginResponse.AccessToken);
+
+                // 3. Navigate to home
+                NavManager.NavigateTo("/");
+            }
+            else
+            {
+                var errorResponse = await response.Content.ReadFromJsonAsync<LoginResponse>();
+                _errorMessage = errorResponse?.Message ?? "Login failed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "An error occurred: " + ex.Message;
+        }
+    }
+}

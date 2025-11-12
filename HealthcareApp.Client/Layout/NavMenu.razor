@@ -1,0 +1,41 @@
+﻿@using HealthcareApp.Client.Auth
+@inject ILocalStorageService LocalStorage
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavManager
+
+<MudNavMenu>
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Home</MudNavLink>
+
+    <AuthorizeView>
+        <Authorized>
+            <MudNavLink Href="weather" Icon="@Icons.Material.Filled.Cloud">Weather Data</MudNavLink>
+
+            <MudDivider Class="my-2" />
+            <MudNavLink OnClick="HandleLogout" Icon="@Icons.Material.Filled.Logout">Logout</MudNavLink>
+        </Authorized>
+        <NotAuthorized>
+            <MudNavLink Href="/login" Icon="@Icons.Material.Filled.Login">Login</MudNavLink>
+        </NotAuthorized>
+    </AuthorizeView>
+    <AuthorizeView Roles="Admin">
+        <MudNavLink Href="weather" Icon="@Icons.Material.Filled.AdminPanelSettings">Admin Data</MudNavLink>
+
+        <MudNavLink Href="/admin/register-doctor" Icon="@Icons.Material.Filled.PersonAdd">Register Doctor</MudNavLink>
+
+    </AuthorizeView>
+</MudNavMenu>
+
+@code {
+    private async Task HandleLogout()
+    {
+        // 1. Clear tokens
+        await LocalStorage.RemoveItemAsync("accessToken");
+        await LocalStorage.RemoveItemAsync("refreshToken");
+
+        // 2. Notify app of state change
+        ((ApiAuthenticationStateProvider)AuthStateProvider).NotifyUserLogout();
+
+        // 3. Go to home page
+        NavManager.NavigateTo("/");
+    }
+}
