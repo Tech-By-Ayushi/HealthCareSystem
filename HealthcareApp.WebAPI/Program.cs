@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
+using HealthcareApp.Infrastructure.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -47,7 +48,8 @@ builder.Services.AddAuthentication(options =>
 // 4. Add Application Services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
-
+builder.Services.AddScoped<IAppointmentService, AppointmentService>();
+builder.Services.AddScoped<IAppointmentNotifier, HealthcareApp.WebAPI.Services.AppointmentNotifier>();
 // 5. Add CORS
 // Using the URLs you provided
 builder.Services.AddCors(options =>
@@ -57,10 +59,12 @@ builder.Services.AddCors(options =>
         {
             policy.WithOrigins("https://localhost:7280", "http://localhost:5238")
                   .AllowAnyHeader()
-                  .AllowAnyMethod();
+                  .AllowAnyMethod()
+                  .AllowCredentials();
         });
 });
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddEndpointsApiExplorer();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -78,6 +82,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<HealthcareApp.WebAPI.Hubs.AppointmentHub>("/appointmenthub");
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;

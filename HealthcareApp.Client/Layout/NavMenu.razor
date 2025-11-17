@@ -2,26 +2,31 @@
 @inject ILocalStorageService LocalStorage
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
-
 <MudNavMenu>
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Home</MudNavLink>
 
+    <AuthorizeView Roles="Doctor">
+        <MudNavLink Href="/doctor-portal" Icon="@Icons.Material.Filled.MedicalServices">Doctor Portal</MudNavLink>
+        <MudNavLink Href="/doctor/dashboard" Icon="@Icons.Material.Filled.MedicalServices">Doctor Portal</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="Patient">
+        <MudNavLink Href="/my-dashboard" Icon="@Icons.Material.Filled.Dashboard">My Dashboard</MudNavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="Admin">
+        <MudNavLink Href="weather" Icon="@Icons.Material.Filled.AdminPanelSettings">Admin Data</MudNavLink>
+        <MudNavLink Href="/admin/register-doctor" Icon="@Icons.Material.Filled.PersonAdd">Register Doctor</MudNavLink>
+    </AuthorizeView>
+
     <AuthorizeView>
         <Authorized>
-            <MudNavLink Href="weather" Icon="@Icons.Material.Filled.Cloud">Weather Data</MudNavLink>
-
             <MudDivider Class="my-2" />
             <MudNavLink OnClick="HandleLogout" Icon="@Icons.Material.Filled.Logout">Logout</MudNavLink>
         </Authorized>
         <NotAuthorized>
             <MudNavLink Href="/login" Icon="@Icons.Material.Filled.Login">Login</MudNavLink>
         </NotAuthorized>
-    </AuthorizeView>
-    <AuthorizeView Roles="Admin">
-        <MudNavLink Href="weather" Icon="@Icons.Material.Filled.AdminPanelSettings">Admin Data</MudNavLink>
-
-        <MudNavLink Href="/admin/register-doctor" Icon="@Icons.Material.Filled.PersonAdd">Register Doctor</MudNavLink>
-
     </AuthorizeView>
 </MudNavMenu>
 

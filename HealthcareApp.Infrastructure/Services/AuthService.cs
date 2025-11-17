@@ -21,7 +21,7 @@ namespace HealthcareApp.Infrastructure.Services
         public async Task<LoginResponse> LoginAsync(LoginRequest model)
         {
             var user = await _userManager.FindByEmailAsync(model.Email);
-
+            
             if (user == null || !await _userManager.CheckPasswordAsync(user, model.Password))
             {
                 return new LoginResponse { Success = false, Message = "Invalid email or password." };

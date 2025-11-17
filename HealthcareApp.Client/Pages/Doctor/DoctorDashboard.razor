@@ -1,0 +1,182 @@
+﻿@page "/doctor/dashboard"
+@using HealthcareApp.Core.Enums
+@using HealthcareApp.Shared.DTOs
+@using HealthcareApp.Shared.DTOs.Appointment
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@attribute [Authorize(Roles = "Doctor")]
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+<PageTitle>Doctor Dashboard</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">My Appointments</MudText>
+<MudText Class="mb-4">Here are your scheduled appointments. You can update their status here.</MudText>
+
+<MudTable ServerData="LoadAppointmentsAsync" @ref="_table" T="AppointmentDetailsDto"
+          Hover="true" Striped="true" Loading="_isLoading" LoadingProgressColor="Color.Primary">
+    <HeaderContent>
+        <MudTh>Patient</MudTh>
+        <MudTh>Date & Time</MudTh>
+        <MudTh>Status</MudTh>
+        <MudTh>Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Patient">@context.PatientName</MudTd>
+        <MudTd DataLabel="Date & Time">@context.AppointmentDateTime.ToLocalTime().ToString("g")</MudTd>
+        <MudTd DataLabel="Status">
+            <MudChip T="string" Color="@GetStatusColor(context.Status)">@context.Status</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            @if (context.Status == "Pending")
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" Class="mr-1"
+                           OnClick="@(() => UpdateStatusAsync(context.Id, AppointmentStatus.Confirmed))">
+                    Confirm
+                </MudButton>
+            }
+            @if (context.Status == "Confirmed")
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mr-1"
+                           OnClick="@(() => UpdateStatusAsync(context.Id, AppointmentStatus.Completed))">
+                    Complete
+                </MudButton>
+            }
+            @if (CanBeCancelled(context.Status))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                           OnClick="@(() => CancelAppointmentAsync(context.Id))">
+                    Cancel
+                </MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>You have no appointments scheduled.</MudText>
+    </NoRecordsContent>
+    <LoadingContent>
+        <MudText>Loading appointments...</MudText>
+    </LoadingContent>
+</MudTable>
+
+@code {
+    private MudTable<AppointmentDetailsDto>? _table;
+    private bool _isLoading = true;
+
+    // SignalR
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Connect to SignalR Hub
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(Http.BaseAddress.ToString() + "appointmenthub")
+            .Build();
+
+        // 2. Set up listener
+        _hubConnection.On("ReceiveAppointmentUpdate", () =>
+        {
+            Snackbar.Add("Appointments have been updated!", Severity.Info);
+            _table?.ReloadServerData();
+        });
+
+        // 3. Start the connection
+        await _hubConnection.StartAsync();
+    }
+
+    // This is called by the MudTable to load data
+    private async Task<TableData<AppointmentDetailsDto>> LoadAppointmentsAsync(TableState state, CancellationToken cancellationToken)
+    {
+        _isLoading = true;
+        try
+        {
+            var appointments = await Http.GetFromJsonAsync<List<AppointmentDetailsDto>>("api/appointment/mydoctorappointments", cancellationToken) ?? new List<AppointmentDetailsDto>();
+            _isLoading = false;
+            return new TableData<AppointmentDetailsDto> { Items = appointments, TotalItems = appointments.Count };
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading appointments: {ex.Message}", Severity.Error);
+            _isLoading = false;
+            return new TableData<AppointmentDetailsDto> { Items = new List<AppointmentDetailsDto>(), TotalItems = 0 };
+        }
+    }
+
+    // --- Action Methods ---
+
+    private async Task UpdateStatusAsync(int appointmentId, AppointmentStatus newStatus)
+    {
+        var request = new UpdateStatusRequest { NewStatus = newStatus };
+        try
+        {
+            var response = await Http.PutAsJsonAsync($"api/appointment/{appointmentId}/update-status", request);
+            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
+
+            if (result != null && result.Success)
+            {
+                Snackbar.Add($"Appointment status updated to {newStatus}!", Severity.Success);
+                // SignalR will handle the table reload
+            }
+            else
+            {
+                Snackbar.Add(result?.Message ?? "Failed to update status.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task CancelAppointmentAsync(int appointmentId)
+    {
+        try
+        {
+            // Use the same endpoint as the patient
+            var response = await Http.PutAsync($"api/appointment/{appointmentId}/cancel", null);
+            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
+
+            if (result != null && result.Success)
+            {
+                Snackbar.Add("Appointment cancelled.", Severity.Success);
+                // SignalR will handle the table reload
+            }
+            else
+            {
+                Snackbar.Add(result?.Message ?? "Failed to cancel.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // --- UI Helpers ---
+
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+
+    private bool CanBeCancelled(string status)
+    {
+        return status == "Pending" || status == "Confirmed";
+    }
+
+    // Disconnect from SignalR when leaving the page
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+        }
+    }
+}

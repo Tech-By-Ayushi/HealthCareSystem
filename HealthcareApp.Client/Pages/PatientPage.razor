@@ -1,0 +1,254 @@
+﻿@page "/my-dashboard"
+@using HealthcareApp.Core.Enums
+@using HealthcareApp.Shared.DTOs
+@using HealthcareApp.Shared.DTOs.Appointment
+@using HealthcareApp.Shared.DTOs.Auth
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@attribute [Authorize(Roles = "Patient")]
+@inject HttpClient Http
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+<PageTitle>My Dashboard</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">My Dashboard</MudText>
+
+<MudCard Elevation="3" Class="mb-6">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Book a New Appointment</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudForm @ref="_form" @bind-IsValid="_isFormValid">
+            <MudGrid>
+                <MudItem xs="12">
+                    <MudSelect T="UserDto" Label="Select a Doctor" @bind-Value="_selectedDoctor"
+                               Required="true" RequiredError="Please select a doctor.">
+                        @foreach (var doctor in _doctors)
+                        {
+                            <MudSelectItem Value="doctor">@doctor.UserName</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudDatePicker Label="Select Date" @bind-Date="_appointmentDate"
+                                   Required="true" RequiredError="Please select a date."
+                                   PickerVariant="PickerVariant.Dialog"
+                                   MinDate="DateTime.Today" />
+                </MudItem>
+
+                <MudItem xs="12" sm="6">
+                    <MudTimePicker Label="Select Time" @bind-Time="_appointmentTime"
+                                   Required="true" RequiredError="Please select a time."
+                                   PickerVariant="PickerVariant.Dialog" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField T="string" Label="Notes (Optional)" @bind-Value="_notes" Lines="3" />
+                </MudItem>
+            </MudGrid>
+        </MudForm>
+
+        @if (!string.IsNullOrWhiteSpace(_bookingError))
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_bookingError</MudAlert>
+        }
+    </MudCardContent>
+    <MudCardActions>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BookAppointmentAsync" Disabled="@(!_isFormValid)">
+            Book Appointment
+        </MudButton>
+    </MudCardActions>
+</MudCard>
+
+<MudText Typo="Typo.h5" GutterBottom="true">My Upcoming Appointments</MudText>
+<MudTable T="AppointmentDetailsDto" ServerData="LoadAppointmentsAsync" @ref="_table" Hover="true" Striped="true" Loading="_isLoading" LoadingProgressColor="Color.Primary">
+    <HeaderContent>
+        <MudTh>Doctor</MudTh>
+        <MudTh>Date & Time</MudTh>
+        <MudTh>Status</MudTh>
+        <MudTh>Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Doctor">@context.DoctorName</MudTd>
+        <MudTd DataLabel="Date & Time">@context.AppointmentDateTime.ToLocalTime().ToString("g")</MudTd>
+        <MudTd DataLabel="Status">
+            <MudChip T="string" Color="@GetStatusColor(context.Status)">@context.Status</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            @if (CanBeCancelled(context.Status))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error"
+                           Size="Size.Small" OnClick="@(() => CancelAppointmentAsync(context.Id))">
+                    Cancel
+                </MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText>You have no appointments scheduled.</MudText>
+    </NoRecordsContent>
+    <LoadingContent>
+        <MudText>Loading appointments...</MudText>
+    </LoadingContent>
+</MudTable>
+
+@code {
+    private MudForm? _form;
+    private bool _isFormValid;
+    private MudTable<AppointmentDetailsDto>? _table;
+    private bool _isLoading = true;
+
+    // Booking Form
+    private List<UserDto> _doctors = new();
+    private UserDto? _selectedDoctor;
+    private DateTime? _appointmentDate = DateTime.Today;
+    private TimeSpan? _appointmentTime = new TimeSpan(9, 0, 0);
+    private string? _notes;
+    private string? _bookingError;
+
+    // SignalR
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Load doctors for the booking form
+        try
+        {
+            _doctors = await Http.GetFromJsonAsync<List<UserDto>>("api/appointment/doctors") ?? new List<UserDto>();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading doctors: {ex.Message}", Severity.Error);
+        }
+
+        // 2. Connect to SignalR Hub
+        _hubConnection = new HubConnectionBuilder()
+    .WithUrl(Http.BaseAddress.ToString() + "appointmenthub")
+    .Build();
+
+        // 3. Set up listener. This will be called by the server.
+        _hubConnection.On("ReceiveAppointmentUpdate", () =>
+        {
+            // When a message comes in, reload the table and show a snackbar
+            Snackbar.Add("Your appointments have been updated!", Severity.Info);
+            _table?.ReloadServerData(); // This re-runs LoadAppointmentsAsync
+        });
+
+        // 4. Start the connection
+        await _hubConnection.StartAsync();
+    }
+
+    // This is called by the MudTable to load data
+    private async Task<TableData<AppointmentDetailsDto>> LoadAppointmentsAsync(TableState state, CancellationToken cancellationToken)
+    {
+        _isLoading = true;
+        try
+        {
+            var appointments = await Http.GetFromJsonAsync<List<AppointmentDetailsDto>>("api/appointment/mypatientappointments") ?? new List<AppointmentDetailsDto>();
+            _isLoading = false;
+            return new TableData<AppointmentDetailsDto> { Items = appointments, TotalItems = appointments.Count };
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading appointments: {ex.Message}", Severity.Error);
+            _isLoading = false;
+            return new TableData<AppointmentDetailsDto> { Items = new List<AppointmentDetailsDto>(), TotalItems = 0 };
+        }
+    }
+
+    // Logic for the booking form
+    private async Task BookAppointmentAsync()
+    {
+        await _form!.Validate();
+        if (!_isFormValid || _selectedDoctor == null || _appointmentDate == null || _appointmentTime == null)
+        {
+            _bookingError = "Please fill out all required fields.";
+            return;
+        }
+
+        _bookingError = null;
+        DateTime combinedDateTime = _appointmentDate.Value.Date + _appointmentTime.Value;
+
+        var request = new CreateAppointmentRequest
+        {
+            DoctorId = _selectedDoctor.Id,
+            AppointmentDateTime = combinedDateTime,
+            Notes = _notes
+        };
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/appointment/book", request);
+            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
+
+            if (result != null && result.Success)
+            {
+                Snackbar.Add("Appointment booked successfully!", Severity.Success);
+                await _form.ResetAsync(); // Clear the form
+                // The SignalR hub will handle reloading the table
+            }
+            else
+            {
+                _bookingError = result?.Message ?? "Failed to book appointment.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _bookingError = $"An error occurred: {ex.Message}";
+        }
+    }
+
+    // Logic for the table
+    private async Task CancelAppointmentAsync(int appointmentId)
+    {
+        try
+        {
+            var response = await Http.PutAsync($"api/appointment/{appointmentId}/cancel", null);
+            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
+            
+            if (result != null && result.Success)
+            {
+                Snackbar.Add("Appointment cancelled.", Severity.Success);
+                // SignalR will handle the table reload
+            }
+            else
+            {
+                Snackbar.Add(result?.Message ?? "Failed to cancel.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
+        }
+    }
+    
+    // UI Helpers
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+    
+    private bool CanBeCancelled(string status)
+    {
+        return status == "Pending" || status == "Confirmed";
+    }
+
+    // Disconnect from SignalR when leaving the page
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+        }
+    }
+}
