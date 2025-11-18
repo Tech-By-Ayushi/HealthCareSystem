@@ -80,13 +80,10 @@
             <MudChip T="string" Color="@GetStatusColor(context.Status)">@context.Status</MudChip>
         </MudTd>
         <MudTd DataLabel="Actions">
-            @if (CanBeCancelled(context.Status))
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Error"
-                           Size="Size.Small" OnClick="@(() => CancelAppointmentAsync(context.Id))">
-                    Cancel
-                </MudButton>
-            }
+            <MudButton Variant="Variant.Filled" Color="Color.Default" Size="Size.Small"
+                       Href="@($"/patient/appointment/{context.Id}")">
+                View Details
+            </MudButton>
         </MudTd>
     </RowTemplate>
     <NoRecordsContent>
@@ -204,28 +201,7 @@
     }
 
     // Logic for the table
-    private async Task CancelAppointmentAsync(int appointmentId)
-    {
-        try
-        {
-            var response = await Http.PutAsync($"api/appointment/{appointmentId}/cancel", null);
-            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
-            
-            if (result != null && result.Success)
-            {
-                Snackbar.Add("Appointment cancelled.", Severity.Success);
-                // SignalR will handle the table reload
-            }
-            else
-            {
-                Snackbar.Add(result?.Message ?? "Failed to cancel.", Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
-        }
-    }
+  
     
     // UI Helpers
     private Color GetStatusColor(string status) => status switch
@@ -238,10 +214,7 @@
         _ => Color.Default
     };
     
-    private bool CanBeCancelled(string status)
-    {
-        return status == "Pending" || status == "Confirmed";
-    }
+   
 
     // Disconnect from SignalR when leaving the page
     public async ValueTask DisposeAsync()

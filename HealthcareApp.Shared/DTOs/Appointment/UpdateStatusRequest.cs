@@ -7,5 +7,6 @@ namespace HealthcareApp.Shared.DTOs.Appointment
     {
         [Required]
         public AppointmentStatus NewStatus { get; set; }
+        
     }
 }

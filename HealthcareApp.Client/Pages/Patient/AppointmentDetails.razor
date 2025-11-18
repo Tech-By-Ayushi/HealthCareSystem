@@ -1,0 +1,165 @@
+﻿@page "/patient/appointment/{AppointmentId:int}"
+@using HealthcareApp.Core.Enums
+@using HealthcareApp.Shared.DTOs
+@using HealthcareApp.Shared.DTOs.Appointment
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Patient")]
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Appointment Details</PageTitle>
+
+@if (_appointment == null)
+{
+    @if (_isLoading)
+    {
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+    }
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <MudAlert Severity="Severity.Error">@_errorMessage</MudAlert>
+    }
+}
+else
+{
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/my-dashboard" Class="mb-4">Back to Dashboard</MudButton>
+    <MudText Typo="Typo.h4" GutterBottom="true">Appointment Details</MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Info</MudText>
+                <MudText><strong>Doctor:</strong> @_appointment.DoctorName</MudText>
+                <MudText><strong>Date & Time:</strong> @_appointment.AppointmentDateTime.ToLocalTime().ToString("g")</MudText>
+                <MudText><strong>Status:</strong> <MudChip T="string" Color="@GetStatusColor(_appointment.Status)">@_appointment.Status</MudChip></MudText>
+                <MudText Class="mt-2"><strong>My Notes:</strong> @(_appointment.Notes ?? "N/A")</MudText>
+
+                <MudDivider Class="my-4" />
+
+                <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
+                @if (_appointment.Status == "Pending" || _appointment.Status == "Confirmed")
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="CancelAppointment">Cancel Appointment</MudButton>
+                }
+                else
+                {
+                    <MudText>No actions available for this status.</MudText>
+                }
+            </MudCard>
+
+            @if (_appointment.Status == "Pending" || _appointment.Status == "Confirmed")
+            {
+                <MudCard Elevation="3" Class="pa-4 mt-6">
+                    <MudText Typo="Typo.h6" GutterBottom="true">Reschedule</MudText>
+                    <MudForm @ref="_rescheduleForm" @bind-IsValid="_isRescheduleFormValid">
+                        <MudDatePicker Label="Select New Date" @bind-Date="_newDate" Required="true" MinDate="DateTime.Today" />
+                        <MudTimePicker Label="Select New Time" @bind-Time="_newTime" Required="true" Class="mt-2" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SubmitReschedule" Disabled="@(!_isRescheduleFormValid)" Class="mt-4">
+                            Update Time
+                        </MudButton>
+                    </MudForm>
+                </MudCard>
+            }
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Doctor's Notes</MudText>
+                <MudTextField T="string" Label="Diagnosis" Value="@(_appointment.Diagnosis ?? "Not yet provided")" ReadOnly="true" Lines="3" Variant="Variant.Outlined" />
+                <MudTextField T="string" Label="Prescription" Value="@(_appointment.Prescription ?? "Not yet provided")" ReadOnly="true" Lines="5" Class="mt-4" Variant="Variant.Outlined" />
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int AppointmentId { get; set; }
+
+    private AppointmentDetailsDto? _appointment;
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    // Reschedule Form
+    private MudForm? _rescheduleForm;
+    private bool _isRescheduleFormValid;
+    private DateTime? _newDate;
+    private TimeSpan? _newTime;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAppointment();
+    }
+
+    private async Task LoadAppointment()
+    {
+        _isLoading = true;
+        try
+        {
+            // This uses the same endpoint we made for the doctor
+            _appointment = await Http.GetFromJsonAsync<AppointmentDetailsDto>($"api/appointment/{AppointmentId}");
+            if (_appointment != null)
+            {
+                _newDate = _appointment.AppointmentDateTime.ToLocalTime().Date;
+                _newTime = _appointment.AppointmentDateTime.ToLocalTime().TimeOfDay;
+            }
+            else
+            {
+                _errorMessage = "Appointment not found.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Error loading data: {ex.Message}";
+        }
+        _isLoading = false;
+    }
+
+    private async Task SubmitReschedule()
+    {
+        await _rescheduleForm!.Validate();
+        if (!_isRescheduleFormValid) return;
+
+        DateTime combinedDateTime = _newDate!.Value.Date + _newTime!.Value;
+        var request = new UpdateAppointmentTimeRequest { NewAppointmentDateTime = combinedDateTime };
+
+        var result = await Http.PutAsJsonAsync($"api/appointment/{AppointmentId}/update-time", request);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add("Appointment rescheduled!", Severity.Success);
+            await LoadAppointment();
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to reschedule.", Severity.Error);
+        }
+    }
+
+    private async Task CancelAppointment()
+    {
+        var result = await Http.PutAsync($"api/appointment/{AppointmentId}/cancel", null);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add("Appointment cancelled.", Severity.Success);
+            await LoadAppointment();
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to cancel.", Severity.Error);
+        }
+    }
+
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+}

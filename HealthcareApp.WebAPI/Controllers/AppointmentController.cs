@@ -100,6 +100,31 @@ namespace HealthcareApp.WebAPI.Controllers
             }
             return Ok(result);
         }
+        // ...
+
+        [HttpPut("{id}/prescription")]
+        [Authorize(Roles = "Doctor")]
+        public async Task<IActionResult> AddPrescription(int id, [FromBody] UpdatePrescriptionRequest request)
+        {
+            var doctorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (doctorId == null) return Unauthorized();
+
+            var result = await _appointmentService.AddPrescriptionAsync(doctorId, id, request);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        [HttpPut("{id}/update-time")]
+        [Authorize(Roles = "Patient,Doctor")] // Both can update
+        public async Task<IActionResult> UpdateAppointmentTime(int id, [FromBody] UpdateAppointmentTimeRequest request)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (userId == null) return Unauthorized();
+
+            var result = await _appointmentService.UpdateAppointmentTimeAsync(userId, id, request);
+            return result.Success ? Ok(result) : BadRequest(result);
+        }
+
+        // ...
 
         // --- PATIENT & DOCTOR ACTIONS ---
 
@@ -130,5 +155,24 @@ namespace HealthcareApp.WebAPI.Controllers
             var appointments = await _appointmentService.GetAllAppointmentsAsync();
             return Ok(appointments);
         }
+        // ...
+
+        [HttpGet("{id}")]
+        [Authorize(Roles = "Doctor,Patient")] // Allow both roles to view details
+        public async Task<IActionResult> GetAppointmentDetails(int id)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (userId == null) return Unauthorized();
+
+            var appointment = await _appointmentService.GetAppointmentByIdAsync(id, userId);
+            if (appointment == null)
+            {
+                return NotFound(new GenericResponse { Success = false, Message = "Appointment not found or you do not have permission." });
+            }
+
+            return Ok(appointment);
+        }
+
+        // ...
     }
 }

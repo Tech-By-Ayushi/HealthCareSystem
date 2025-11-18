@@ -1,0 +1,221 @@
+﻿@page "/doctor/manage/{AppointmentId:int}"
+@using HealthcareApp.Core.Enums
+@using HealthcareApp.Shared.DTOs
+@using HealthcareApp.Shared.DTOs.Appointment
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Doctor")]
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+@inject NavigationManager NavManager
+
+<PageTitle>Manage Appointment</PageTitle>
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack"
+           Href="/doctor/dashboard" Class="mb-4">
+    Back to Dashboard
+</MudButton>
+@if (_appointment == null)
+{
+    @if (_isLoading)
+    {
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+    }
+    else if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <MudAlert Severity="Severity.Error">@_errorMessage</MudAlert>
+    }
+}
+else
+{
+    <MudText Typo="Typo.h4" GutterBottom="true">Manage Appointment</MudText>
+    <MudText Class="mb-4">Patient: <strong>@_appointment.PatientName</strong> | Status: <MudChip T="string" Color="@GetStatusColor(_appointment.Status)">@_appointment.Status</MudChip></MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Appointment Details</MudText>
+                <MudText><strong>Date & Time:</strong> @_appointment.AppointmentDateTime.ToLocalTime().ToString("g")</MudText>
+                <MudText><strong>Patient Notes:</strong> @(_appointment.Notes ?? "N/A")</MudText>
+
+                <MudDivider Class="my-4" />
+                <MudText Typo="Typo.h6" GutterBottom="true">Actions</MudText>
+                <div class="d-flex flex-wrap gap-2">
+                    @if (_appointment.Status == "Pending")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="() => UpdateStatus(AppointmentStatus.Confirmed)">Confirm</MudButton>
+                    }
+                    @if (_appointment.Status == "Confirmed")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => UpdateStatus(AppointmentStatus.Completed)">Complete</MudButton>
+                    }
+                    @if (_appointment.Status == "Pending" || _appointment.Status == "Confirmed")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="CancelAppointment">Cancel</MudButton>
+                    }
+                </div>
+            </MudCard>
+
+            <MudCard Elevation="3" Class="pa-4 mt-6">
+                <MudText Typo="Typo.h6" GutterBottom="true">Reschedule</MudText>
+                <MudForm @ref="_rescheduleForm" @bind-IsValid="_isRescheduleFormValid">
+                    <MudDatePicker Label="Select New Date" @bind-Date="_newDate" Required="true" MinDate="DateTime.Today" />
+                    <MudTimePicker Label="Select New Time" @bind-Time="_newTime" Required="true" Class="mt-2" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="SubmitReschedule" Disabled="@(!_isRescheduleFormValid || !CanReschedule())" Class="mt-4">
+                        Update Time
+                    </MudButton>
+                </MudForm>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudForm @ref="_prescriptionForm" @bind-IsValid="_isPrescriptionFormValid">
+                    <MudText Typo="Typo.h6" GutterBottom="true">Clinical Details</MudText>
+                    <MudTextField T="string" Label="Diagnosis" @bind-Value="_prescriptionRequest.Diagnosis"
+                                  For="@(() => _prescriptionRequest.Diagnosis)" Required="true" Lines="5" />
+                    <MudTextField T="string" Label="Prescription" @bind-Value="_prescriptionRequest.Prescription"
+                                  For="@(() => _prescriptionRequest.Prescription)" Required="true" Lines="5" Class="mt-2" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitPrescription" Disabled="@(!_isPrescriptionFormValid || !CanAddPrescription())" Class="mt-4">
+                        Save Clinical Details
+                    </MudButton>
+                </MudForm>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int AppointmentId { get; set; }
+
+    private AppointmentDetailsDto? _appointment;
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    // Prescription Form
+    private MudForm? _prescriptionForm;
+    private bool _isPrescriptionFormValid;
+    private UpdatePrescriptionRequest _prescriptionRequest = new();
+
+    // Reschedule Form
+    private MudForm? _rescheduleForm;
+    private bool _isRescheduleFormValid;
+    private DateTime? _newDate;
+    private TimeSpan? _newTime;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAppointment();
+    }
+
+    private async Task LoadAppointment()
+    {
+        _isLoading = true;
+        try
+        {
+            _appointment = await Http.GetFromJsonAsync<AppointmentDetailsDto>($"api/appointment/{AppointmentId}");
+            if (_appointment != null)
+            {
+                // Pre-fill forms
+                _prescriptionRequest.Diagnosis = _appointment.Diagnosis ?? "";
+                _prescriptionRequest.Prescription = _appointment.Prescription ?? "";
+                _newDate = _appointment.AppointmentDateTime.ToLocalTime().Date;
+                _newTime = _appointment.AppointmentDateTime.ToLocalTime().TimeOfDay;
+            }
+            else
+            {
+                _errorMessage = "Appointment not found or you do not have permission.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Error loading appointment: {ex.Message}";
+        }
+        _isLoading = false;
+    }
+
+    private async Task SubmitPrescription()
+    {
+        await _prescriptionForm!.Validate();
+        if (!_isPrescriptionFormValid) return;
+
+        var result = await Http.PutAsJsonAsync($"api/appointment/{AppointmentId}/prescription", _prescriptionRequest);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add("Prescription saved!", Severity.Success);
+            await LoadAppointment(); // Reload data
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to save.", Severity.Error);
+        }
+    }
+
+    private async Task SubmitReschedule()
+    {
+        await _rescheduleForm!.Validate();
+        if (!_isRescheduleFormValid) return;
+
+        DateTime combinedDateTime = _newDate!.Value.Date + _newTime!.Value;
+        var request = new UpdateAppointmentTimeRequest { NewAppointmentDateTime = combinedDateTime };
+
+        var result = await Http.PutAsJsonAsync($"api/appointment/{AppointmentId}/update-time", request);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add("Appointment rescheduled!", Severity.Success);
+            await LoadAppointment(); // Reload data
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to reschedule.", Severity.Error);
+        }
+    }
+
+    private async Task UpdateStatus(AppointmentStatus newStatus)
+    {
+        var request = new UpdateStatusRequest { NewStatus = newStatus };
+        var result = await Http.PutAsJsonAsync($"api/appointment/{AppointmentId}/update-status", request);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add($"Status updated to {newStatus}!", Severity.Success);
+            await LoadAppointment(); // Reload data
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to update status.", Severity.Error);
+        }
+    }
+
+    private async Task CancelAppointment()
+    {
+        var result = await Http.PutAsync($"api/appointment/{AppointmentId}/cancel", null);
+        var response = await result.Content.ReadFromJsonAsync<GenericResponse>();
+
+        if (response != null && response.Success)
+        {
+            Snackbar.Add("Appointment cancelled.", Severity.Success);
+            await LoadAppointment(); // Reload data
+        }
+        else
+        {
+            Snackbar.Add(response?.Message ?? "Failed to cancel.", Severity.Error);
+        }
+    }
+
+    // --- UI Helpers ---
+    private bool CanAddPrescription() => _appointment?.Status == "Confirmed" || _appointment?.Status == "Completed";
+    private bool CanReschedule() => _appointment?.Status == "Pending" || _appointment?.Status == "Confirmed";
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+}

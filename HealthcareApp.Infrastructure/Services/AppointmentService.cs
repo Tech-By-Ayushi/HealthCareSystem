@@ -32,14 +32,34 @@ namespace HealthcareApp.Infrastructure.Services
                 return new GenericResponse { Success = false, Message = "Patient or Doctor not found." };
             }
 
-            // Check for overlapping appointments
-            var conflictingAppointment = await _context.Appointments
-                .AnyAsync(a => a.DoctorId == request.DoctorId &&
-                               a.AppointmentDateTime == request.AppointmentDateTime &&
+            var appointmentTime = request.AppointmentDateTime.ToUniversalTime();
+
+            // Define a small window (e.g., check if an appointment exists within +/- 1 minute)
+            // This solves the SQL precision issue.
+            var minTime = appointmentTime.AddMinutes(-1);
+            var maxTime = appointmentTime.AddMinutes(1);
+
+            // --- CHECK 1: Did YOU already book this? ---
+            var selfBooking = await _context.Appointments
+                .AnyAsync(a => a.PatientId == patientId &&
+                               a.DoctorId == request.DoctorId &&
+                               a.AppointmentDateTime > minTime && a.AppointmentDateTime < maxTime && // Loose Time Check
                                a.Status != AppointmentStatus.CancelledByDoctor &&
                                a.Status != AppointmentStatus.CancelledByPatient);
 
-            if (conflictingAppointment)
+            if (selfBooking)
+            {
+                return new GenericResponse { Success = false, Message = "You have already booked an appointment with this doctor at this time." };
+            }
+
+            // --- CHECK 2: Is the doctor busy with ANYONE? ---
+            var doctorBusy = await _context.Appointments
+                .AnyAsync(a => a.DoctorId == request.DoctorId &&
+                               a.AppointmentDateTime > minTime && a.AppointmentDateTime < maxTime && // Loose Time Check
+                               a.Status != AppointmentStatus.CancelledByDoctor &&
+                               a.Status != AppointmentStatus.CancelledByPatient);
+
+            if (doctorBusy)
             {
                 return new GenericResponse { Success = false, Message = "Doctor is unavailable at this time." };
             }
@@ -48,7 +68,7 @@ namespace HealthcareApp.Infrastructure.Services
             {
                 PatientId = patientId,
                 DoctorId = request.DoctorId,
-                AppointmentDateTime = request.AppointmentDateTime.ToUniversalTime(),
+                AppointmentDateTime = appointmentTime,
                 Notes = request.Notes,
                 Status = AppointmentStatus.Pending
             };
@@ -56,6 +76,7 @@ namespace HealthcareApp.Infrastructure.Services
             await _context.Appointments.AddAsync(appointment);
             await _context.SaveChangesAsync();
             await _notifier.SendAppointmentUpdateAsync();
+
             return new GenericResponse { Success = true, Message = "Appointment booked successfully." };
         }
 
@@ -93,6 +114,7 @@ namespace HealthcareApp.Infrastructure.Services
             return await _context.Appointments
                 .Where(a => a.PatientId == patientId)
                 .Include(a => a.Doctor) // Get doctor details
+                .Include(a => a.Patient)
                 .Select(a => new AppointmentDetailsDto
                 {
                     Id = a.Id,
@@ -181,6 +203,103 @@ namespace HealthcareApp.Infrastructure.Services
                 })
                 .OrderByDescending(a => a.AppointmentDateTime)
                 .ToListAsync();
+        }
+        // Add this at the end of the class
+
+        public async Task<GenericResponse> AddPrescriptionAsync(string doctorId, int appointmentId, UpdatePrescriptionRequest request)
+        {
+            var appointment = await _context.Appointments.FindAsync(appointmentId);
+            if (appointment == null)
+            {
+                return new GenericResponse { Success = false, Message = "Appointment not found." };
+            }
+
+            // Security Check: Is this your patient?
+            if (appointment.DoctorId != doctorId)
+            {
+                return new GenericResponse { Success = false, Message = "Unauthorized." };
+            }
+
+            // Business Rule: Can only add prescription to confirmed or completed appointments
+            if (appointment.Status != AppointmentStatus.Confirmed && appointment.Status != AppointmentStatus.Completed)
+            {
+                return new GenericResponse { Success = false, Message = "Can only add prescriptions to confirmed or completed appointments." };
+            }
+
+            appointment.Diagnosis = request.Diagnosis;
+            appointment.Prescription = request.Prescription;
+
+            await _context.SaveChangesAsync();
+            await _notifier.SendAppointmentUpdateAsync(); // Notify patient
+
+            return new GenericResponse { Success = true, Message = "Prescription added successfully." };
+        }
+
+        public async Task<GenericResponse> UpdateAppointmentTimeAsync(string userId, int appointmentId, UpdateAppointmentTimeRequest request)
+        {
+            var appointment = await _context.Appointments.FindAsync(appointmentId);
+            if (appointment == null)
+            {
+                return new GenericResponse { Success = false, Message = "Appointment not found." };
+            }
+
+            // Security Check: Is this your appointment?
+            if (appointment.PatientId != userId && appointment.DoctorId != userId)
+            {
+                return new GenericResponse { Success = false, Message = "Unauthorized." };
+            }
+
+            // Business Rule: Can only update time for pending or confirmed appointments
+            if (appointment.Status != AppointmentStatus.Pending && appointment.Status != AppointmentStatus.Confirmed)
+            {
+                return new GenericResponse { Success = false, Message = "Cannot reschedule a cancelled or completed appointment." };
+            }
+
+            // --- CONFLICT CHECK (Your Requirement) ---
+            var doctorId = appointment.DoctorId;
+            var newTime = request.NewAppointmentDateTime.ToUniversalTime();
+
+            var conflictingAppointment = await _context.Appointments
+                .AnyAsync(a => a.DoctorId == doctorId &&
+                               a.AppointmentDateTime == newTime &&
+                               a.Id != appointmentId && // Don't conflict with itself
+                               (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed));
+
+            if (conflictingAppointment)
+            {
+                return new GenericResponse { Success = false, Message = "Doctor is unavailable at this new time." };
+            }
+
+            appointment.AppointmentDateTime = newTime;
+
+            await _context.SaveChangesAsync();
+            await _notifier.SendAppointmentUpdateAsync(); // Notify other party
+
+            return new GenericResponse { Success = true, Message = "Appointment rescheduled successfully." };
+        }
+
+        public async Task<AppointmentDetailsDto> GetAppointmentByIdAsync(int appointmentId, string userId)
+        {
+            var appointment = await _context.Appointments
+                .Where(a => a.Id == appointmentId && (a.PatientId == userId || a.DoctorId == userId))
+                .Include(a => a.Patient)
+                .Include(a => a.Doctor)
+                .Select(a => new AppointmentDetailsDto
+                {
+                    Id = a.Id,
+                    AppointmentDateTime = a.AppointmentDateTime,
+                    DoctorId = a.DoctorId,
+                    DoctorName = a.Doctor.UserName ?? "N/A",
+                    PatientId = a.PatientId,
+                    PatientName = a.Patient.UserName ?? "N/A",
+                    Notes = a.Notes,
+                    Status = a.Status.ToString(),
+                    Diagnosis = a.Diagnosis,
+                    Prescription = a.Prescription
+                })
+                .FirstOrDefaultAsync();
+
+            return appointment; // Will be null if not found or user not authorized
         }
     }
 }

@@ -19,5 +19,8 @@ namespace HealthcareApp.Application.Contracts
 
         // --- Admin Actions ---
         Task<List<AppointmentDetailsDto>> GetAllAppointmentsAsync();
+        Task<GenericResponse> AddPrescriptionAsync(string doctorId, int appointmentId, UpdatePrescriptionRequest request);
+        Task<GenericResponse> UpdateAppointmentTimeAsync(string userId, int appointmentId, UpdateAppointmentTimeRequest request);
+        Task<AppointmentDetailsDto> GetAppointmentByIdAsync(int appointmentId, string userId);
     }
 }

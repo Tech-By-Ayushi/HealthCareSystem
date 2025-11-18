@@ -29,5 +29,7 @@ namespace HealthcareApp.Core.Entities
 
         [ForeignKey("DoctorId")]
         public virtual ApplicationUser Doctor { get; set; }
+        public string? Diagnosis { get; set; }
+        public string? Prescription { get; set; }
     }
 }

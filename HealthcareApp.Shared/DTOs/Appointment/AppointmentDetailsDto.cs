@@ -16,5 +16,7 @@ namespace HealthcareApp.Shared.DTOs.Appointment
 
         public string? Notes { get; set; }
         public string Status { get; set; } = string.Empty;
+        public string? Diagnosis { get; set; }
+        public string? Prescription { get; set; }
     }
 }

@@ -4,6 +4,7 @@
 @using HealthcareApp.Shared.DTOs.Appointment
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.SignalR.Client
+
 @attribute [Authorize(Roles = "Doctor")]
 @inject HttpClient Http
 @inject NavigationManager NavigationManager
@@ -30,27 +31,10 @@
             <MudChip T="string" Color="@GetStatusColor(context.Status)">@context.Status</MudChip>
         </MudTd>
         <MudTd DataLabel="Actions">
-            @if (context.Status == "Pending")
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" Class="mr-1"
-                           OnClick="@(() => UpdateStatusAsync(context.Id, AppointmentStatus.Confirmed))">
-                    Confirm
-                </MudButton>
-            }
-            @if (context.Status == "Confirmed")
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mr-1"
-                           OnClick="@(() => UpdateStatusAsync(context.Id, AppointmentStatus.Completed))">
-                    Complete
-                </MudButton>
-            }
-            @if (CanBeCancelled(context.Status))
-            {
-                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
-                           OnClick="@(() => CancelAppointmentAsync(context.Id))">
-                    Cancel
-                </MudButton>
-            }
+            <MudButton Variant="Variant.Filled" Color="Color.Default" Size="Size.Small"
+                       Href="@($"/doctor/manage/{context.Id}")">
+                Manage
+            </MudButton>
         </MudTd>
     </RowTemplate>
     <NoRecordsContent>
@@ -104,55 +88,7 @@
         }
     }
 
-    // --- Action Methods ---
-
-    private async Task UpdateStatusAsync(int appointmentId, AppointmentStatus newStatus)
-    {
-        var request = new UpdateStatusRequest { NewStatus = newStatus };
-        try
-        {
-            var response = await Http.PutAsJsonAsync($"api/appointment/{appointmentId}/update-status", request);
-            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
-
-            if (result != null && result.Success)
-            {
-                Snackbar.Add($"Appointment status updated to {newStatus}!", Severity.Success);
-                // SignalR will handle the table reload
-            }
-            else
-            {
-                Snackbar.Add(result?.Message ?? "Failed to update status.", Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
-        }
-    }
-
-    private async Task CancelAppointmentAsync(int appointmentId)
-    {
-        try
-        {
-            // Use the same endpoint as the patient
-            var response = await Http.PutAsync($"api/appointment/{appointmentId}/cancel", null);
-            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
-
-            if (result != null && result.Success)
-            {
-                Snackbar.Add("Appointment cancelled.", Severity.Success);
-                // SignalR will handle the table reload
-            }
-            else
-            {
-                Snackbar.Add(result?.Message ?? "Failed to cancel.", Severity.Error);
-            }
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"An error occurred: {ex.Message}", Severity.Error);
-        }
-    }
+ 
 
     // --- UI Helpers ---
 
