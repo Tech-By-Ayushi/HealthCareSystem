@@ -81,7 +81,7 @@ namespace HealthcareApp.Infrastructure.Services
         }
 
         // --- Patient/Doctor: Cancel ---
-        public async Task<GenericResponse> CancelAppointmentAsync(string userId, int appointmentId)
+        public async Task<GenericResponse> CancelAppointmentAsync(string userId, int appointmentId, bool isAdmin = false)
         {
             var appointment = await _context.Appointments.FindAsync(appointmentId);
             if (appointment == null)
@@ -89,6 +89,7 @@ namespace HealthcareApp.Infrastructure.Services
                 return new GenericResponse { Success = false, Message = "Appointment not found." };
             }
 
+            // Allow if user is Patient, Doctor, OR Admin
             if (appointment.PatientId == userId)
             {
                 appointment.Status = AppointmentStatus.CancelledByPatient;
@@ -97,14 +98,18 @@ namespace HealthcareApp.Infrastructure.Services
             {
                 appointment.Status = AppointmentStatus.CancelledByDoctor;
             }
+            else if (isAdmin) // <--- NEW CHECK
+            {
+                appointment.Status = AppointmentStatus.CancelledByAdmin; // Admins cancel on behalf of the system/doctor
+            }
             else
             {
-                // User is not the patient or doctor for this appointment
                 return new GenericResponse { Success = false, Message = "Unauthorized." };
             }
 
             await _context.SaveChangesAsync();
             await _notifier.SendAppointmentUpdateAsync();
+
             return new GenericResponse { Success = true, Message = "Appointment cancelled." };
         }
 
@@ -278,12 +283,23 @@ namespace HealthcareApp.Infrastructure.Services
             return new GenericResponse { Success = true, Message = "Appointment rescheduled successfully." };
         }
 
-        public async Task<AppointmentDetailsDto> GetAppointmentByIdAsync(int appointmentId, string userId)
+        public async Task<AppointmentDetailsDto> GetAppointmentByIdAsync(int appointmentId, string userId, bool isAdmin = false)
         {
-            var appointment = await _context.Appointments
-                .Where(a => a.Id == appointmentId && (a.PatientId == userId || a.DoctorId == userId))
+            var query = _context.Appointments
                 .Include(a => a.Patient)
                 .Include(a => a.Doctor)
+                .AsQueryable();
+
+            // --- THIS IS THE FIX ---
+            // Only filter by User ID if they are NOT an Admin
+            if (!isAdmin)
+            {
+                query = query.Where(a => a.PatientId == userId || a.DoctorId == userId);
+            }
+            // -----------------------
+
+            var appointment = await query
+                .Where(a => a.Id == appointmentId)
                 .Select(a => new AppointmentDetailsDto
                 {
                     Id = a.Id,
@@ -299,7 +315,7 @@ namespace HealthcareApp.Infrastructure.Services
                 })
                 .FirstOrDefaultAsync();
 
-            return appointment; // Will be null if not found or user not authorized
+            return appointment;
         }
     }
 }

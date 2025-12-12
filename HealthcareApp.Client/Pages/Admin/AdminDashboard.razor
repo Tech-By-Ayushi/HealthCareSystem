@@ -1,0 +1,179 @@
+﻿@page "/admin/dashboard"
+@using HealthcareApp.Core.Enums
+@using HealthcareApp.Shared.DTOs
+@using HealthcareApp.Shared.DTOs.Appointment
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@attribute [Authorize(Roles = "Admin")]
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+@implements IAsyncDisposable
+
+<PageTitle>Admin Dashboard</PageTitle>
+
+<MudText Typo="Typo.h4" GutterBottom="true">System Overview</MudText>
+
+<MudGrid Class="mb-4">
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4 d-flex flex-column align-center justify-center mud-theme-primary">
+            <MudText Typo="Typo.h3">@_appointments.Count</MudText>
+            <MudText Typo="Typo.subtitle1">Total Appointments</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4 d-flex flex-column align-center justify-center mud-theme-secondary">
+            <MudText Typo="Typo.h3">@_appointments.Count(a => a.Status == "Confirmed")</MudText>
+            <MudText Typo="Typo.subtitle1">Confirmed</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4 d-flex flex-column align-center justify-center mud-theme-warning">
+            <MudText Typo="Typo.h3">@_appointments.Count(a => a.Status == "Pending")</MudText>
+            <MudText Typo="Typo.subtitle1">Pending</MudText>
+        </MudPaper>
+    </MudItem>
+    
+
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4 d-flex flex-column align-center justify-center mud-theme-success">
+            <MudText Typo="Typo.h3">@_appointments.Count(a => a.Status == "Completed")</MudText>
+            <MudText Typo="Typo.subtitle1">Completed</MudText>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" sm="4">
+        <MudPaper Class="pa-4 d-flex flex-column align-center justify-center mud-theme-error">
+            <MudText Typo="Typo.h3">@_appointments.Count(a => a.Status.Contains("Cancelled"))</MudText>
+            <MudText Typo="Typo.subtitle1">Cancelled</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudText Typo="Typo.h5" GutterBottom="true">All Appointments</MudText>
+
+<MudTable Items="@_appointments" Hover="true" Striped="true" Filter="new Func<AppointmentDetailsDto, bool>(FilterFunc)" Loading="_isLoading">
+    <ToolBarContent>
+        <MudSpacer />
+        <MudTextField @bind-Value="_searchString" Placeholder="Search Patient or Doctor..." Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0"></MudTextField>
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh>Date</MudTh>
+        <MudTh>Patient</MudTh>
+        <MudTh>Doctor</MudTh>
+        <MudTh>Status</MudTh>
+        <MudTh>Actions</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Date">@context.AppointmentDateTime.ToLocalTime().ToString("g")</MudTd>
+        <MudTd DataLabel="Patient">@context.PatientName</MudTd>
+        <MudTd DataLabel="Doctor">@context.DoctorName</MudTd>
+        <MudTd DataLabel="Status">
+            <MudChip T="string" Color="@GetStatusColor(context.Status)">@context.Status</MudChip>
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            <MudButton Variant="Variant.Filled" Color="Color.Info" Size="Size.Small" Class="mr-2"
+                       Href="@($"/admin/appointment/{context.Id}")">
+                View
+            </MudButton>
+
+            @if (context.Status == "Pending" || context.Status == "Confirmed")
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small"
+                           OnClick="@(() => CancelAppointment(context.Id))">
+                    Cancel
+                </MudButton>
+            }
+        </MudTd>
+    </RowTemplate>
+    <PagerContent>
+        <MudTablePager />
+    </PagerContent>
+</MudTable>
+
+@code {
+    private List<AppointmentDetailsDto> _appointments = new();
+    private bool _isLoading = true;
+    private string _searchString = "";
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+
+        // Real-time updates
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(Http.BaseAddress.ToString() + "appointmenthub")
+            .Build();
+
+        _hubConnection.On("ReceiveAppointmentUpdate", async () =>
+        {
+            await LoadData();
+            StateHasChanged();
+        });
+
+        await _hubConnection.StartAsync();
+    }
+
+    private async Task LoadData()
+    {
+        _isLoading = true;
+        try
+        {
+            _appointments = await Http.GetFromJsonAsync<List<AppointmentDetailsDto>>("api/appointment/all") ?? new List<AppointmentDetailsDto>();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error loading data: {ex.Message}", Severity.Error);
+        }
+        _isLoading = false;
+    }
+
+    private async Task CancelAppointment(int id)
+    {
+        try
+        {
+            var response = await Http.PutAsync($"api/appointment/{id}/cancel", null);
+            var result = await response.Content.ReadFromJsonAsync<GenericResponse>();
+            if (result != null && result.Success)
+            {
+                Snackbar.Add("Appointment cancelled by Admin.", Severity.Success);
+                // SignalR will refresh the list
+            }
+            else
+            {
+Snackbar.Add(result?.Message ?? "Failed to cancel.", Severity.Error);            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    // Search Logic
+    private bool FilterFunc(AppointmentDetailsDto appt)
+    {
+        if (string.IsNullOrWhiteSpace(_searchString)) return true;
+        if (appt.PatientName.Contains(_searchString, StringComparison.OrdinalIgnoreCase)) return true;
+        if (appt.DoctorName.Contains(_searchString, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "CancelledByAdmin" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+        }
+    }
+}

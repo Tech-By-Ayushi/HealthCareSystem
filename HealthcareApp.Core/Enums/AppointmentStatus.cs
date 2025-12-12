@@ -6,6 +6,7 @@
         Confirmed,
         CancelledByPatient,
         CancelledByDoctor,
+        CancelledByAdmin,
         Completed
     }
 }

@@ -1,0 +1,75 @@
+﻿@page "/admin/appointment/{AppointmentId:int}"
+@using HealthcareApp.Shared.DTOs.Appointment
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject HttpClient Http
+@inject ISnackbar Snackbar
+
+<PageTitle>Appointment Details</PageTitle>
+
+@if (_appointment == null)
+{
+    <MudProgressCircular Color="Color.Primary" Indeterminate="true" />
+}
+else
+{
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/admin/dashboard" Class="mb-4">Back to Dashboard</MudButton>
+    <MudText Typo="Typo.h4" GutterBottom="true">Appointment Details</MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">General Info</MudText>
+                <MudText><strong>Patient:</strong> @_appointment.PatientName</MudText>
+                <MudText><strong>Doctor:</strong> @_appointment.DoctorName</MudText>
+                <MudText><strong>Date:</strong> @_appointment.AppointmentDateTime.ToLocalTime().ToString("g")</MudText>
+                <MudText Class="mt-2">
+                    <strong>Status:</strong>
+                    <MudChip T="string" Color="@GetStatusColor(_appointment.Status)">@_appointment.Status</MudChip>
+                </MudText>
+                <MudDivider Class="my-3" />
+                <MudText><strong>Patient Notes:</strong> @(_appointment.Notes ?? "N/A")</MudText>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="3" Class="pa-4">
+                <MudText Typo="Typo.h6" GutterBottom="true">Clinical Records</MudText>
+
+                <MudTextField T="string" Label="Diagnosis" Value="@(_appointment.Diagnosis ?? "Not provided yet")"
+                              ReadOnly="true" Variant="Variant.Outlined" Lines="3" Class="mb-3" />
+
+                <MudTextField T="string" Label="Prescription" Value="@(_appointment.Prescription ?? "Not provided yet")"
+                              ReadOnly="true" Variant="Variant.Outlined" Lines="5" />
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public int AppointmentId { get; set; }
+    private AppointmentDetailsDto? _appointment;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _appointment = await Http.GetFromJsonAsync<AppointmentDetailsDto>($"api/appointment/{AppointmentId}");
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private Color GetStatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Success,
+        "CancelledByPatient" => Color.Error,
+        "CancelledByDoctor" => Color.Error,
+        "CancelledByAdmin" => Color.Error,
+        "Completed" => Color.Default,
+        _ => Color.Default
+    };
+}

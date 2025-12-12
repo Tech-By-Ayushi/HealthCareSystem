@@ -129,16 +129,18 @@ namespace HealthcareApp.WebAPI.Controllers
         // --- PATIENT & DOCTOR ACTIONS ---
 
         [HttpPut("{id}/cancel")]
-        [Authorize(Roles = "Patient,Doctor")] // Can be cancelled by either
+        [Authorize(Roles = "Patient,Doctor,Admin")] // <--- 1. Check this
         public async Task<IActionResult> CancelAppointment(int id)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (userId == null)
-            {
-                return Unauthorized();
-            }
+            if (userId == null) return Unauthorized();
 
-            var result = await _appointmentService.CancelAppointmentAsync(userId, id);
+            // --- 2. ADD THIS CHECK ---
+            var isAdmin = User.IsInRole("Admin");
+
+            // --- 3. PASS 'isAdmin' HERE ---
+            var result = await _appointmentService.CancelAppointmentAsync(userId, id, isAdmin);
+
             if (!result.Success)
             {
                 return BadRequest(result);
@@ -158,21 +160,33 @@ namespace HealthcareApp.WebAPI.Controllers
         // ...
 
         [HttpGet("{id}")]
-        [Authorize(Roles = "Doctor,Patient")] // Allow both roles to view details
+        [Authorize(Roles = "Doctor,Patient,Admin")]
         public async Task<IActionResult> GetAppointmentDetails(int id)
         {
+            // --- DEBUG LOGS ---
+            Console.WriteLine($"--- HIT GetAppointmentDetails for ID: {id} ---");
+
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            Console.WriteLine($"User ID: {userId}");
+
+            var isAdmin = User.IsInRole("Admin");
+            Console.WriteLine($"Is Admin? {isAdmin}"); // <--- CHECK THIS IN CONSOLE
+                                                       // ------------------
+
             if (userId == null) return Unauthorized();
 
-            var appointment = await _appointmentService.GetAppointmentByIdAsync(id, userId);
+            var appointment = await _appointmentService.GetAppointmentByIdAsync(id, userId, isAdmin);
+
             if (appointment == null)
             {
+                Console.WriteLine("Appointment was NULL (Not found or filtered out)");
                 return NotFound(new GenericResponse { Success = false, Message = "Appointment not found or you do not have permission." });
             }
 
+            Console.WriteLine("Appointment found! Returning 200 OK.");
             return Ok(appointment);
         }
 
-        // ...
+
     }
 }
